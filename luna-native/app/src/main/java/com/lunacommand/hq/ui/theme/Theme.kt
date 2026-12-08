@@ -1,4 +1,4 @@
-package com.lunacommand.native.ui.theme
+package com.lunacommand.hq.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme

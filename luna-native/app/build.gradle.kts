@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.lunacommand.native"
+    namespace = "com.lunacommand.hq"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.lunacommand.native"
+        applicationId = "com.lunacommand.hq"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

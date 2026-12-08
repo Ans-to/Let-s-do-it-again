@@ -1,4 +1,4 @@
-package com.lunacommand.native.data
+package com.lunacommand.hq.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -1,4 +1,4 @@
-package com.lunacommand.native
+package com.lunacommand.hq
 
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -25,15 +25,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lunacommand.native.data.AgentCore
-import com.lunacommand.native.data.ConnectionState
-import com.lunacommand.native.data.CtxHolder
-import com.lunacommand.native.data.TabScreen
-import com.lunacommand.native.ui.screens.ConsoleScreen
-import com.lunacommand.native.ui.screens.ControlScreen
-import com.lunacommand.native.ui.screens.FleetScreen
-import com.lunacommand.native.ui.screens.SettingsScreen
-import com.lunacommand.native.ui.theme.*
+import com.lunacommand.hq.data.AgentCore
+import com.lunacommand.hq.data.ConnectionState
+import com.lunacommand.hq.data.CtxHolder
+import com.lunacommand.hq.data.TabScreen
+import com.lunacommand.hq.ui.screens.ConsoleScreen
+import com.lunacommand.hq.ui.screens.ControlScreen
+import com.lunacommand.hq.ui.screens.FleetScreen
+import com.lunacommand.hq.ui.screens.SettingsScreen
+import com.lunacommand.hq.ui.theme.*
 import kotlinx.coroutines.delay
 
 class MainActivity : androidx.activity.ComponentActivity() {

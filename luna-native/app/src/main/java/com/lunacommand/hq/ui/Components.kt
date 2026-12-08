@@ -1,4 +1,4 @@
-package com.lunacommand.native.ui
+package com.lunacommand.hq.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,8 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lunacommand.native.data.Artifact
-import com.lunacommand.native.ui.theme.*
+import com.lunacommand.hq.data.Artifact
+import com.lunacommand.hq.ui.theme.*
 
 /** Small status pill — mirrors the web console's review-state language. */
 @Composable

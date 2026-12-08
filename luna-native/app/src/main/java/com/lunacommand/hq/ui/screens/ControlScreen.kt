@@ -1,4 +1,4 @@
-package com.lunacommand.native.ui.screens
+package com.lunacommand.hq.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,11 +17,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lunacommand.native.R
-import com.lunacommand.native.data.AgentCore
-import com.lunacommand.native.ui.SectionLabel
-import com.lunacommand.native.ui.StatusPill
-import com.lunacommand.native.ui.theme.*
+import com.lunacommand.hq.R
+import com.lunacommand.hq.data.AgentCore
+import com.lunacommand.hq.ui.SectionLabel
+import com.lunacommand.hq.ui.StatusPill
+import com.lunacommand.hq.ui.theme.*
 
 @Composable
 fun ControlScreen(onOpenMission: (String) -> Unit, onLaunch: () -> Unit) {
@@ -94,7 +94,7 @@ fun ControlScreen(onOpenMission: (String) -> Unit, onLaunch: () -> Unit) {
             }
         }
 
-        if (connection != com.lunacommand.native.data.ConnectionState.CONNECTED) {
+        if (connection != com.lunacommand.hq.data.ConnectionState.CONNECTED) {
             item {
                 Surface(color = LunaAmber.copy(alpha = 0.08f), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, LunaAmber.copy(alpha = 0.4f))) {
                     Text(
