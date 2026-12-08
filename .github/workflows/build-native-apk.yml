@@ -51,7 +51,10 @@ jobs:
         if: failure()
         working-directory: luna-native
         run: |
-          tail -n 40 gradle.log | sed 's/%/%25/g' | cut -c1-450 | sed 's/^/::error:: /'
+          echo '--- root-cause grep ---'
+          grep -n -E "What went wrong|FAILURE|Caused by|> Could not|error:|Exception|Execution failed|What went wrong" gradle.log | head -n 30 | cut -c1-450 | sed 's/^/::error:: /'
+          echo '--- tail ---'
+          tail -n 6 gradle.log | cut -c1-450 | sed 's/^/::error:: /'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
