@@ -1,0 +1,14 @@
+services:
+  agent-core:
+    build: ./agent-core
+    ports:
+      - "8787:8787"
+    env_file: ./agent-core/.env
+    volumes:
+      - agent-core-data:/data
+      # Mount your real repo(s) here ONLY if LUNA_WORKSPACE points at them:
+      # - /srv/repos/orion:/srv/repos/orion:rw
+    restart: unless-stopped
+
+volumes:
+  agent-core-data:

@@ -1,0 +1,18 @@
+{
+  "name": "luna-agent-core",
+  "version": "1.0.0",
+  "description": "Luna Command agent-core — remote worker that drives Codex CLI (model luna-6) across multiple accounts and streams missions to the Android command center.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js",
+    "smoke": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
