@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = 'luna-native'
-include ':app'
+rootProject.name = "luna-native"
+include(":app")
