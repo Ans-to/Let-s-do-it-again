@@ -24,11 +24,11 @@ jobs:
           cache: npm
           cache-dependency-path: luna-command/package-lock.json
 
-      - name: Setup Temurin JDK 17
-        uses: actions/setup-java@v4
+      - name: Setup Temurin JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Ensure Android 35 platform
         run: |
@@ -71,12 +71,33 @@ jobs:
           path: luna-command/android/gradle.log
           retention-days: 7
 
+      - name: Surface gradle error inline
+        if: failure()
+        working-directory: luna-command/android
+        run: tail -n 30 gradle.log | sed 's/%/%25/g' | sed 's/\r/ /g' | cut -c1-450 | sed 's/^/::error:: /'
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: luna-command-debug-apk
           path: luna-command/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: luna-command-v1.0.0
+          name: Luna Command v1.0.0 — Codex Luna 6 Agent Teams (DEBUG)
+          body: |
+            **Luna Command** — Antigravity-style, agent-first command center for teams of AI agents across multiple accounts. Every agent on every team runs **Codex Luna 6** (`luna-6`).
+
+            Features: Mission Control dashboard · Mission Console (terminal + Artifacts) · per-team account bindings · API-key accounts today, Codex OAuth stubbed behind the AccountAuthProvider interface · artifact gates (Always Proceed / Review Plans / Review All) with approve & request-changes revision loops · live mode (OpenAI-compatible endpoint) or clearly-labelled on-device simulation.
+
+            Install: download `app-debug.apk` on your Android device (enable "Install unknown apps"), or `adb install app-debug.apk`.
+
+            Debug-signed build for evaluation.
+          files: luna-command/android/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
 
       - name: Summary
         run: |
