@@ -92,7 +92,7 @@ fun FleetScreen() {
             Text(
                 """
                 # 1 · create an isolated Codex home per account
-                export CODEX_HOME=/data/codex/personal && mkdir -p $CODEX_HOME
+                export CODEX_HOME=/data/codex/personal && mkdir -p ${'$'}CODEX_HOME
                 codex login               # sign in with THAT account
 
                 # 2 · register the seat on agent-core (.env)

@@ -78,11 +78,11 @@ object AgentCore {
     private fun note(text: String) { _notice.value = text }
 
     private fun base(): String = serverUrl.trim().trimEnd('/')
-    private fun headers() = mapOf("Authorization" to "Bearer ${token.trim()}")
+    private fun bearer() = "Bearer ${token.trim()}"
 
     // ── REST helpers ──────────────────────────────────────────────────────────
     private suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(base() + path).headers(okhttp3.Headers.of(headers())).get().build()
+        val req = Request.Builder().url(base() + path).header("Authorization", bearer()).get().build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw ApiException(resp.code, errorMessage(body, resp.message))
@@ -91,7 +91,7 @@ object AgentCore {
     }
 
     private suspend fun getJsonArray(path: String): JSONArray = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(base() + path).headers(okhttp3.Headers.of(headers())).get().build()
+        val req = Request.Builder().url(base() + path).header("Authorization", bearer()).get().build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw ApiException(resp.code, errorMessage(body, resp.message))
@@ -102,7 +102,7 @@ object AgentCore {
     private suspend fun postJson(path: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(base() + path)
-            .headers(okhttp3.Headers.of(headers()))
+            .header("Authorization", bearer())
             .post(body.toString().toRequestBody(JSON))
             .build()
         client.newCall(req).execute().use { resp ->
