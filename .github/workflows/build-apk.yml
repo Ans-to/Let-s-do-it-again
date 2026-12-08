@@ -30,13 +30,18 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Accept Android SDK licenses (runner-provided SDK)
+      - name: Ensure Android 35 platform
         run: |
-          set -x
+          set -e
           echo "ANDROID_HOME=$ANDROID_HOME"
-          which sdkmanager || true
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null 2>&1 || sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null 2>&1 || true
+          SDKMANAGER=""
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager";
+          elif command -v sdkmanager >/dev/null 2>&1; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          echo "sdkmanager=$SDKMANAGER"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" --list_installed | sed -n '1,40p'
 
       - name: Install web dependencies
         working-directory: luna-command
@@ -51,8 +56,20 @@ jobs:
         run: npx cap add android && npx cap sync android
 
       - name: Assemble debug APK
+        id: assemble
         working-directory: luna-command/android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon --console=plain
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee gradle.log
+
+      - name: Upload gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: luna-command/android/gradle.log
+          retention-days: 7
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
