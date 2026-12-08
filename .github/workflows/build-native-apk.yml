@@ -51,8 +51,10 @@ jobs:
         if: failure()
         working-directory: luna-native
         run: |
+          echo '--- kotlin errors ---'
+          grep -E "^e: |error:" gradle.log | head -n 30 | cut -c1-450 | sed 's/^/::error:: /'
           echo '--- root-cause grep ---'
-          grep -n -E "What went wrong|FAILURE|Caused by|> Could not|error:|Exception|Execution failed|What went wrong" gradle.log | head -n 30 | cut -c1-450 | sed 's/^/::error:: /'
+          grep -n -E "What went wrong|FAILURE|Caused by|> Could not|Execution failed|Exception" gradle.log | head -n 20 | cut -c1-450 | sed 's/^/::error:: /'
           echo '--- tail ---'
           tail -n 6 gradle.log | cut -c1-450 | sed 's/^/::error:: /'
 
