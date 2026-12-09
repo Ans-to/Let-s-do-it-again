@@ -60,6 +60,7 @@ jobs:
           script: |
             set -e
             trap 'echo "::error::smoke script failed at line $LINENO"' ERR
+            cd "$GITHUB_WORKSPACE"
             adb wait-for-device
             if ! adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee install.log; then
               echo "::error::adb install failed"; tail -n 6 install.log | sed 's/^/::error:: /'; exit 11
@@ -79,8 +80,11 @@ jobs:
               exit 1
             fi
             echo "::notice::no fatal crashes detected"
-            echo '=== focused window ==='
+            echo '=== focused window (informational) ==='
             adb shell dumpsys window windows | grep -m2 -E "com.lunacommand.hq|ResumedActivity|mCurrentFocus" || true
+            echo '=== package present (informational) ==='
+            adb shell pm path com.lunacommand.hq || true
+            echo SMOKE_SCRIPT_OK
 
       - name: Upload logcat + screenshot
         if: always()
