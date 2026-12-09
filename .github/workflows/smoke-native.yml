@@ -46,11 +46,11 @@ jobs:
       - name: Launch app on emulator and gate on crashes
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           target: default
           arch: x86_64
-          profile: pixel_6
           disable-animations: true
+          emulator-boot-timeout: 600
           script: |
             set -e
             adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk
