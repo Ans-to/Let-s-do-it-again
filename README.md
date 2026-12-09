@@ -35,13 +35,18 @@ data/agents.json · rooms.json · messages.json · missions.json — persistent,
 - `docker-compose.yml` — one-command agent-core deployment
 
 ### Quick start
+
+**Zero-install demo (permanent free host).** One click on [Render](https://render.com): **New → Blueprint** → pick this repo. Render reads `render.yaml`, generates a `LUNA_TOKEN` (see the dashboard's env vars), deploys agent-core with a seeded roster (4 agents · 3 seats · 2 rooms), and gives you a public `https://luna-agent-core.onrender.com` URL. Paste that URL + the token into the app → **Test connection** → **Teams** → open **Core Team** → give them a task. Free tier naps after ~15 min idle; wake-up takes ~30–60s.
+
+**Your own PC (LAN):**
 ```bash
-# server (simulation mode, no Codex needed)
 cd agent-core && npm ci
 LUNA_MODE=simulate LUNA_TOKEN=dev-token node src/server.js
-
-# phone: install app-debug.apk → Settings → http://<lan-ip>:8787 + dev-token → Test connection → Teams tab → open Core Team → give them a task
+# phone (same Wi-Fi): Settings → http://<pc-lan-ip>:8787 + dev-token → Test connection
 ```
+`http://10.0.2.2:8787` works ONLY from the Android emulator on the server PC — a physical phone needs the PC's LAN IP (or an HTTPS tunnel/Tailscale). Windows: allow `node` through the firewall on Private networks.
+
+**Away from home:** any HTTPS tunnel works (cloudflared, Tailscale). Put the tunnel URL in Server URL — the app speaks HTTPS and HTTP.
 
 Go live: see `agent-core/.env.example` — three `codex login` invocations, one JSON array, done.
 

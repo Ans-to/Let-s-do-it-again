@@ -1,0 +1,25 @@
+# Render Blueprint — permanent, free, one-click host for agent-core.
+# 1) render.com → New → Blueprint → pick this repo.
+# 2) Render generates LUNA_TOKEN (shown in the dashboard env vars).
+# 3) Open https://luna-agent-core.onrender.com/health, then paste that URL + the token
+#    into the app: Settings → Server URL + Bearer token → Test connection.
+# Free tier spins down after ~15 min idle (first request after a nap takes ~30–60s).
+# For REAL luna-6 missions switch LUNA_MODE to cli on a machine with Codex CLI + key.
+services:
+  - type: web
+    name: luna-agent-core
+    runtime: node
+    plan: free
+    rootDir: agent-core
+    buildCommand: npm ci
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: LUNA_MODE
+        value: simulate
+      - key: LUNA_TOKEN
+        generateValue: true
+      - key: HOST
+        value: 0.0.0.0
+      - key: LUNA_ACCOUNTS
+        value: '[{"id":"seat-1","label":"Personal ChatGPT","plan":"ChatGPT Plus"},{"id":"seat-2","label":"Work ChatGPT","plan":"ChatGPT Team"},{"id":"seat-3","label":"Side Project","plan":"ChatGPT Free"}]'
