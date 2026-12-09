@@ -7,6 +7,8 @@ import { config, accountPublic } from './config.js';
 import { MissionStore } from './store.js';
 import { createOrchestrator, httpError } from './gates.js';
 import { codexAvailable } from './codex.js';
+import { RoomStore } from './rooms.js';
+import { createRoomOrchestrator } from './roomloop.js';
 
 const VERSION = '1.0.0';
 
@@ -24,21 +26,24 @@ const auth = (req, _res, next) => {
 };
 
 const store = await new MissionStore(config.dataDir).load();
+const rooms = await new RoomStore(config.dataDir).load();
 
 // ── WebSocket hub ─────────────────────────────────────────────────────────────
 /** @type {Set<import('ws').WebSocket & { missionIds: Set<string>, isAlive: boolean }>} */
 const sockets = new Set();
 
-function broadcast(missionId, payload) {
-  const msg = JSON.stringify({ ...payload, missionId });
+function broadcast(topic, payload) {
+  const msg = JSON.stringify({ ...payload, scopeId: topic, missionId: payload.missionId ?? (payload.type?.startsWith('room') ? undefined : topic), roomId: payload.roomId ?? (payload.type?.startsWith('room') ? topic : undefined) });
   for (const ws of sockets) {
     if (ws.readyState !== ws.OPEN) continue;
-    if (ws.missionIds.size && !ws.missionIds.has(missionId) && !ws.missionIds.has('*')) continue;
+    if (ws.missionIds.size && !ws.missionIds.has(topic) && !ws.missionIds.has('*')) continue;
     ws.send(msg);
   }
 }
 
 const orchestrator = createOrchestrator(store, broadcast);
+const roomOrchestrator = createRoomOrchestrator(rooms, broadcast);
+const busyRoomCount = () => [...rooms.rooms.values()].filter(r => r.busy).length;
 
 const activeMissions = () => [...store.missions.values()]
   .filter(m => !['done', 'failed'].includes(m.status)).length;
@@ -121,6 +126,97 @@ app.post('/v1/missions/:id/decision', auth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+
+// ── agents (unlimited; one account per agent) ───────────────────────────────
+app.get('/v1/agents', auth, (_req, res) => res.json(rooms.listAgents()));
+
+app.post('/v1/agents', auth, (req, res, next) => {
+  try {
+    const { name, roleHint, accountId, persona, color } = req.body ?? {};
+    if (!name || !String(name).trim()) throw httpError(400, 'name is required');
+    if (!accountId) throw httpError(400, 'accountId is required — every agent needs its own seat');
+    const account = config.accounts.find(a => a.id === accountId);
+    if (!account) throw httpError(400, `unknown accountId ${accountId} — add the seat to LUNA_ACCOUNTS first`);
+    const role = String(roleHint ?? 'Specialist');
+    if (!['Planner', 'Builder', 'Reviewer', 'Verifier', 'Specialist'].includes(role)) throw httpError(400, 'invalid roleHint');
+    res.status(201).json(rooms.createAgent({ name, roleHint: role, accountId, persona, color }));
+  } catch (err) { next(err); }
+});
+
+app.delete('/v1/agents/:id', auth, (req, res) => {
+  rooms.removeAgent(req.params.id);
+  res.json({ ok: true });
+});
+
+// ── rooms (team group chats) ────────────────────────────────────────────────
+app.get('/v1/rooms', auth, (_req, res) => res.json(rooms.listRooms()));
+
+app.post('/v1/rooms', auth, (req, res, next) => {
+  try {
+    const { name, emoji, color, memberIds, policy } = req.body ?? {};
+    if (!name || !String(name).trim()) throw httpError(400, 'name is required');
+    const room = rooms.createRoom({ name, emoji, color, memberIds: Array.isArray(memberIds) ? memberIds : [], policy });
+    broadcast(room.id, { type: 'room:state' });
+    res.status(201).json(rooms.listRooms().find(r => r.id === room.id));
+  } catch (err) { next(err); }
+});
+
+app.get('/v1/rooms/:id', auth, (req, res) => {
+  const full = rooms.roomFull(req.params.id);
+  if (!full) return res.status(404).json({ error: 'room not found' });
+  res.json(full);
+});
+
+app.delete('/v1/rooms/:id', auth, (req, res) => {
+  rooms.deleteRoom(req.params.id);
+  res.json({ ok: true });
+});
+
+app.post('/v1/rooms/:id/members', auth, (req, res, next) => {
+  try {
+    const { memberIds, agentId, remove } = req.body ?? {};
+    const room = rooms.getRoom(req.params.id);
+    if (!room) throw httpError(404, 'room not found');
+    let next_ = room.memberAgentIds;
+    if (Array.isArray(memberIds)) next_ = memberIds.map(String);
+    else if (agentId) next_ = remove ? room.memberAgentIds.filter(x => x !== agentId) : [...new Set([...room.memberAgentIds, String(agentId)])];
+    const updated = rooms.setMembers(req.params.id, next_);
+    broadcast(req.params.id, { type: 'room:state' });
+    res.json(updated);
+  } catch (err) { next(err); }
+});
+
+app.post('/v1/rooms/:id/policy', auth, (req, res, next) => {
+  try {
+    const { policy } = req.body ?? {};
+    if (!['always_proceed', 'plans_only', 'review_all'].includes(String(policy))) throw httpError(400, 'invalid policy');
+    const room = rooms.getRoom(req.params.id);
+    if (!room) throw httpError(404, 'room not found');
+    rooms.setPolicy(req.params.id, String(policy));
+    broadcast(req.params.id, { type: 'room:state' });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+app.post('/v1/rooms/:id/tasks', auth, (req, res, next) => {
+  try {
+    const { prompt, title } = req.body ?? {};
+    if (!prompt || !String(prompt).trim()) throw httpError(400, 'prompt is required');
+    if (busyRoomCount() >= config.maxConcurrent) throw httpError(429, `concurrency cap reached (${config.maxConcurrent} busy rooms)`);
+    const task = roomOrchestrator.startTask(req.params.id, String(prompt), title ? String(title) : undefined);
+    res.status(201).json(task);
+  } catch (err) { next(err); }
+});
+
+app.post('/v1/rooms/:id/decisions', auth, async (req, res, next) => {
+  try {
+    const { messageId, action, text } = req.body ?? {};
+    if (!messageId || !action) throw httpError(400, 'messageId and action are required');
+    const result = await roomOrchestrator.decide(req.params.id, String(messageId), String(action), text);
+    res.json(result);
+  } catch (err) { next(err); }
+});
+
 // ── error handler ─────────────────────────────────────────────────────────────
 app.use((err, _req, res, _next) => {
   const status = err.status ?? 500;
@@ -150,10 +246,13 @@ wss.on('connection', (ws) => {
     try {
       const msg = JSON.parse(String(raw));
       if (msg?.type === 'subscribe') {
-        if (msg.missionId) ws.missionIds.add(String(msg.missionId)); else ws.missionIds.add('*');
-        ws.send(JSON.stringify({ type: 'subscribed', missionIds: [...ws.missionIds] }));
+        const topic = msg.roomId ?? msg.missionId;
+        if (topic === '*' || topic === true || msg.all) ws.missionIds.add('*');
+        else if (topic) ws.missionIds.add(String(topic));
+        else ws.missionIds.add('*');
+        ws.send(JSON.stringify({ type: 'subscribed', topics: [...ws.missionIds] }));
       } else if (msg?.type === 'unsubscribe') {
-        ws.missionIds.delete(String(msg.missionId));
+        ws.missionIds.delete(String(msg.roomId ?? msg.missionId));
       }
     } catch { /* ignore malformed frames */ }
   });
