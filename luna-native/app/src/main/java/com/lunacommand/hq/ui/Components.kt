@@ -26,7 +26,7 @@ fun StatusPill(status: String, modifier: Modifier = Modifier) {
         "done", "approved" -> LunaGreen to LunaGreen.copy(alpha = 0.12f)
         "changes_requested" -> LunaRed to LunaRed.copy(alpha = 0.12f)
         "failed" -> LunaRed to LunaRed.copy(alpha = 0.12f)
-        "awaiting_plan_review", "awaiting_artifact_review" -> LunaAmber to LunaAmber.copy(alpha = 0.14f)
+        "awaiting_plan_review", "awaiting_artifact_review", "pending", "running" -> LunaAmber to LunaAmber.copy(alpha = 0.14f)
         else -> LunaCyan to LunaCyan.copy(alpha = 0.12f)
     }
     Text(
