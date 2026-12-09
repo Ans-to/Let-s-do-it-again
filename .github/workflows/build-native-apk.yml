@@ -68,7 +68,7 @@ jobs:
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: luna-command-native-v1.2.0
+          tag_name: luna-command-native-v1.2.1
           name: Luna Command v1.2.0 — In-app Seat Login (DEBUG)
           body: |
             **Luna Command (native)** — Kotlin + Jetpack Compose Android app. The phone is the command center; the heavy lifting runs on your own **agent-core** server, where each account gets an isolated Codex CLI session, all pinned to **Codex Luna 6** (`luna-6`).

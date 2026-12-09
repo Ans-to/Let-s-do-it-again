@@ -5,7 +5,7 @@
 Antigravity-style, agent-first orchestration — rebuilt as a **real native Android app** with a **remote worker you own**. You talk to **teams of Luna 6 agents** in WhatsApp-style group rooms — each agent on **its own Codex account**, unlimited roster — and they complete the task together: Planner · Builder · Reviewer · Verifier (plus your own Specialists). The phone holds the gates; your server holds the credentials.
 
 ### 📱 Get the APK
-Latest native build: **Releases → `luna-command-native-v1.2.0`** → [`app-debug.apk`](../../releases/download/luna-command-native-v1.2.0/app-debug.apk) (debug-signed). v1.2.0 adds **in-app seat login** (`codex login --device-auth` per agent, from the phone); v1.1.0 added **Teams** rooms.
+Latest native build: **Releases → `luna-command-native-v1.2.1`** → [`app-debug.apk`](../../releases/download/luna-command-native-v1.2.1/app-debug.apk) (debug-signed). v1.2.1 fixes the artifact-pending status chip color and ships the app↔server contract test + emulator smoke gate; v1.2.0 added **in-app seat login** (`codex login --device-auth` per agent, from the phone); v1.1.0 added **Teams** rooms.
 
 Every push to the dev branch rebuilds via `.github/workflows/build-native-apk.yml` (JDK 21 → Android SDK 35 → `gradle assembleDebug` → artifact + release).
 
