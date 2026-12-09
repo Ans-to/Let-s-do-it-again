@@ -59,24 +59,26 @@ jobs:
           emulator-boot-timeout: 600
           script: |
             set +e
-            WS="$GITHUB_WORKSPACE"
-            echo "::notice::PWD=$(pwd) WS=$WS"
+            DEST="${GITHUB_WORKSPACE:-$(pwd)}"
+            echo "::notice::script cwd=$(pwd) dest=$DEST"
             adb wait-for-device > /tmp/wfd.log 2>&1; echo "::notice::wait-for-device rc=$?"
-            adb install -r "$WS/luna-native/app/build/outputs/apk/debug/app-debug.apk" > /tmp/install.log 2>&1; rc=$?; echo "::notice::install rc=$rc"
-            if [ $rc -ne 0 ]; then echo "::error::adb install failed: $(tail -n 3 /tmp/install.log)"; exit 11; fi
+            adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk > /tmp/install.log 2>&1; rc=$?; echo "::notice::install rc=$rc"
+            if [ $rc -ne 0 ]; then echo "::error::adb install failed: $(tail -n 3 /tmp/install.log)"; cp /tmp/install.log "$DEST/install.log"; exit 11; fi
             adb logcat -c > /dev/null 2>&1; echo "::notice::logcat cleared rc=$?"
             adb shell am start -W -n com.lunacommand.hq/.MainActivity > /tmp/amstart.log 2>&1; rc=$?; echo "::notice::am start rc=$rc"
-            if [ $rc -ne 0 ]; then echo "::error::am start failed: $(cat /tmp/amstart.log)"; exit 12; fi
+            if [ $rc -ne 0 ]; then echo "::error::am start failed: $(cat /tmp/amstart.log)"; cp /tmp/amstart.log "$DEST/amstart.log"; exit 12; fi
             sleep 15
-            (adb logcat -d > "$WS/logcat.txt" 2>/dev/null || adb logcat -d > "$WS/logcat.txt" 2>/dev/null || true)
-            echo "::notice::logcat rc captured; lines=$(wc -l < "$WS/logcat.txt" 2>/dev/null || echo 0)"
-            (adb exec-out screencap -p > "$WS/screen.png" 2>/dev/null || true)
-            echo "::notice::screencap size=$(stat -c%s "$WS/screen.png" 2>/dev/null || echo missing)"
+            adb logcat -d > logcat.txt 2>/dev/null || true
+            adb exec-out screencap -p > screen.png 2>/dev/null || true
+            cp logcat.txt screen.png "$DEST/" 2>/dev/null || true
+            echo "::notice::logcat lines=$(wc -l < logcat.txt 2>/dev/null || echo 0) screen=$(stat -c%s screen.png 2>/dev/null || echo missing)"
             echo "::notice::pm path: $(adb shell pm path com.lunacommand.hq 2>&1)"
             echo "::notice::pid: $(adb shell pidof com.lunacommand.hq 2>&1)"
-            echo "::notice::crash lines: $(grep -cE 'FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq' "$WS/logcat.txt" 2>/dev/null || echo 0)"
-            if [ -s "$WS/logcat.txt" ] && grep -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" "$WS/logcat.txt" > /tmp/crash.txt 2>&1; then
-              echo "::error::APP CRASHED ON LAUNCH — $(head -n 2 /tmp/crash.txt)"
+            CRASHES=$(grep -cE "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt 2>/dev/null || echo 0)
+            echo "::notice::crash lines=$CRASHES"
+            if [ "$CRASHES" != "0" ] && [ -n "$CRASHES" ]; then
+              echo "::error::APP CRASHED ON LAUNCH"
+              grep -E -m2 "FATAL EXCEPTION|AndroidRuntime.*lunacommand" logcat.txt | sed 's/^/::error:: /'
               exit 1
             fi
             echo "::notice::SMOKE_SCRIPT_OK — no fatal crashes"
@@ -90,4 +92,6 @@ jobs:
           path: |
             ${{ github.workspace }}/logcat.txt
             ${{ github.workspace }}/screen.png
+            ${{ github.workspace }}/install.log
+            ${{ github.workspace }}/amstart.log
           retention-days: 14
