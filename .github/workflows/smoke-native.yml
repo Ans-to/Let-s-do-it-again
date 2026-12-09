@@ -58,31 +58,32 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: |
-            set +e
-            DEST="${GITHUB_WORKSPACE:-$(pwd)}"
-            echo "::notice::script cwd=$(pwd) dest=$DEST"
-            adb wait-for-device > /tmp/wfd.log 2>&1; echo "::notice::wait-for-device rc=$?"
-            adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk > /tmp/install.log 2>&1; rc=$?; echo "::notice::install rc=$rc"
-            if [ $rc -ne 0 ]; then echo "::error::adb install failed: $(tail -n 3 /tmp/install.log)"; cp /tmp/install.log "$DEST/install.log"; exit 11; fi
-            adb logcat -c > /dev/null 2>&1; echo "::notice::logcat cleared rc=$?"
-            adb shell am start -W -n com.lunacommand.hq/.MainActivity > /tmp/amstart.log 2>&1; rc=$?; echo "::notice::am start rc=$rc"
-            if [ $rc -ne 0 ]; then echo "::error::am start failed: $(cat /tmp/amstart.log)"; cp /tmp/amstart.log "$DEST/amstart.log"; exit 12; fi
+            WS="${GITHUB_WORKSPACE:-$(pwd)}"
+            adb wait-for-device > /tmp/wfd.log 2>&1
+            adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk > /tmp/install.log 2>&1; rc=$?
+            if [ $rc -ne 0 ]; then echo "::error::SMOKE step=install rc=$rc log=$(tail -c 400 /tmp/install.log | tr '\n' '|')"; exit 11; fi
+            adb logcat -c > /dev/null 2>&1
+            adb shell am start -W -n com.lunacommand.hq/.MainActivity > /tmp/amstart.log 2>&1; rc=$?
+            if [ $rc -ne 0 ]; then echo "::error::SMOKE step=amstart rc=$rc log=$(tr '\n' '|' < /tmp/amstart.log | tail -c 400)"; exit 12; fi
             sleep 15
-            adb logcat -d > logcat.txt 2>/dev/null || true
-            adb exec-out screencap -p > screen.png 2>/dev/null || true
-            cp logcat.txt screen.png "$DEST/" 2>/dev/null || true
-            echo "::notice::logcat lines=$(wc -l < logcat.txt 2>/dev/null || echo 0) screen=$(stat -c%s screen.png 2>/dev/null || echo missing)"
-            echo "::notice::pm path: $(adb shell pm path com.lunacommand.hq 2>&1)"
-            echo "::notice::pid: $(adb shell pidof com.lunacommand.hq 2>&1)"
-            grep -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt > /tmp/crash.txt 2>/dev/null
+            adb logcat -d > "$WS/logcat.txt" 2>/dev/null
+            adb exec-out screencap -p > "$WS/screen.png" 2>/dev/null
+            grep -n -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" "$WS/logcat.txt" > /tmp/crash.txt 2>/dev/null
             rc=$?
-            echo "::notice::crash grep exit=$rc (1 means no crashes found; 0 means crash present)"
+            PID=$(adb shell pidof com.lunacommand.hq 2>&1); PID=${PID:-none}
             if [ $rc -eq 0 ]; then
-              echo "::error::APP CRASHED ON LAUNCH"
-              head -n 2 /tmp/crash.txt | sed 's/^/::error:: /'
+              echo "SMOKE_DIAG pid=$PID matches:" | sed 's/^/::/'
+              awk -F: '{print $1}' /tmp/crash.txt | head -n 4 > /tmp/linenos
+              echo "::error::SMOKE_CRASHES pid=$PID first_match=$(head -n 1 /tmp/crash.txt | tail -c 300 | tr '\n' ' ')"
+              for LN in $(cat /tmp/linenos); do
+                START=$((LN-2)); [ $START -lt 1 ] && START=1
+                sed -n "${START},$((LN+8))p" "$WS/logcat.txt" | head -c 700 | tr '\n' '~'
+                echo
+              done | head -c 1500 > /tmp/ctx.txt
+              echo "::error::CRASHBLOCK $(cat /tmp/ctx.txt)"
               exit 1
             fi
-            echo "::notice::SMOKE_SCRIPT_OK — no fatal crashes"
+            echo "::notice::SMOKE_OK pid=$PID logcat_lines=$(wc -l < "$WS/logcat.txt" 2>/dev/null) screen=$(stat -c%s "$WS/screen.png" 2>/dev/null)"
             exit 0
 
       - name: Upload logcat + screenshot
