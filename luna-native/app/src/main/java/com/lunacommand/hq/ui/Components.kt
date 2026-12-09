@@ -23,7 +23,8 @@ import com.lunacommand.hq.ui.theme.*
 @Composable
 fun StatusPill(status: String, modifier: Modifier = Modifier) {
     val (fg, bg) = when (status) {
-        "done" -> LunaGreen to LunaGreen.copy(alpha = 0.12f)
+        "done", "approved" -> LunaGreen to LunaGreen.copy(alpha = 0.12f)
+        "changes_requested" -> LunaRed to LunaRed.copy(alpha = 0.12f)
         "failed" -> LunaRed to LunaRed.copy(alpha = 0.12f)
         "awaiting_plan_review", "awaiting_artifact_review" -> LunaAmber to LunaAmber.copy(alpha = 0.14f)
         else -> LunaCyan to LunaCyan.copy(alpha = 0.12f)
@@ -149,13 +150,60 @@ fun ArtifactDialog(
 }
 
 @Composable
-fun SectionLabel(text: String) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text.uppercase(),
         color = LunaText3,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.6.sp,
-        modifier = Modifier.padding(vertical = 4.dp)
+        modifier = modifier.padding(vertical = 4.dp)
     )
+}
+
+// ── rooms · shared chat composables ───────────────────────────────────────────
+
+/** Parse "#rrggbb" (or "#aarrggbb") to a Compose Color — theme-independent per agent. */
+fun hexColor(hex: String?, fallback: Color = LunaViolet): Color {
+    return try {
+        val h = hex?.removePrefix("#")?.trim() ?: return fallback
+        when (h.length) {
+            6 -> Color(android.graphics.Color.parseColor("#$h"))
+            8 -> Color(android.graphics.Color.parseColor("#$h"))
+            else -> fallback
+        }
+    } catch (_: Exception) { fallback }
+}
+
+/** Round avatar with 1–2 initials, tinted per agent. */
+@Composable
+fun AgentAvatar(name: String, colorHex: String, size: Int = 36, fontSize: Int = 13) {
+    val initials = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(if (size > 44) 14.dp else 99.dp))
+            .background(hexColor(colorHex)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(initials, color = Color(0xFF0B0C14), fontWeight = FontWeight.Bold, fontSize = fontSize.sp)
+    }
+}
+
+/** Compact relative timestamp for chat rows (14:02 today, otherwise 12 Aug 14:02). */
+fun relTime(at: Long): String {
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = at }
+    val nowCal = java.util.Calendar.getInstance()
+    val sameDay = then.get(java.util.Calendar.YEAR) == nowCal.get(java.util.Calendar.YEAR) &&
+        then.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR)
+    val fmt = if (sameDay) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+              else java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.US)
+    return fmt.format(java.util.Date(at))
+}
+
+/** Human label for a review policy. */
+fun policyLabel(policy: String): String = when (policy) {
+    "always_proceed" -> "Always Proceed"
+    "review_all" -> "Review Everything"
+    else -> "Plan Approval Only"
 }

@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,9 +30,10 @@ import com.lunacommand.hq.data.ConnectionState
 import com.lunacommand.hq.data.CtxHolder
 import com.lunacommand.hq.data.TabScreen
 import com.lunacommand.hq.ui.screens.ConsoleScreen
-import com.lunacommand.hq.ui.screens.ControlScreen
 import com.lunacommand.hq.ui.screens.FleetScreen
+import com.lunacommand.hq.ui.screens.RoomThreadScreen
 import com.lunacommand.hq.ui.screens.SettingsScreen
+import com.lunacommand.hq.ui.screens.TeamsScreen
 import com.lunacommand.hq.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -47,12 +48,12 @@ class MainActivity : androidx.activity.ComponentActivity() {
 
 @Composable
 private fun LunaCommandApp() {
-    var tab by remember { mutableStateOf(TabScreen.CONTROL) }
+    var tab by remember { mutableStateOf(TabScreen.TEAMS) }
     var showReset by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
 
-    // poll the fleet every 6s while the app is foregrounded
+    // poll server state every 6s while the app is foregrounded
     LaunchedEffect(Unit) {
         while (true) {
             AgentCore.refreshAll()
@@ -69,8 +70,20 @@ private fun LunaCommandApp() {
     }
 
     val missions by AgentCore.missions.collectAsState()
+    val rooms by AgentCore.rooms.collectAsState()
     val connection by AgentCore.connection.collectAsState()
-    val gates = missions.count { it.needsGate }
+    val selectedRoomId by AgentCore.selectedRoomId.collectAsState()
+    val gates = missions.count { it.needsGate } + rooms.count { it.gatePending }
+
+    // ── a team thread takes over the screen, WhatsApp-style ───────────────────
+    val openRoom = selectedRoomId
+    if (openRoom != null) {
+        Box(Modifier.fillMaxSize().background(LunaBg)) {
+            RoomThreadScreen(openRoom)
+            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        return
+    }
 
     Scaffold(
         containerColor = LunaBg,
@@ -85,7 +98,7 @@ private fun LunaCommandApp() {
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text("LUNA COMMAND", color = LunaText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                        Text("agent-first · codex luna 6", color = LunaText3, fontSize = 7.sp, letterSpacing = 1.5.sp)
+                        Text("teams of luna-6 agents", color = LunaText3, fontSize = 7.sp, letterSpacing = 1.5.sp)
                     }
                     Spacer(Modifier.weight(1f))
                     val dotColor = when (connection) {
@@ -127,12 +140,9 @@ private fun LunaCommandApp() {
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
             when (tab) {
-                TabScreen.CONTROL -> ControlScreen(
-                    onOpenMission = { id -> AgentCore.selectMission(id); tab = TabScreen.CONSOLE },
-                    onLaunch = { AgentCore.selectMission(null); tab = TabScreen.CONSOLE }
-                )
-                TabScreen.CONSOLE -> ConsoleScreen()
+                TabScreen.TEAMS -> TeamsScreen()
                 TabScreen.FLEET -> FleetScreen()
+                TabScreen.CONSOLE -> ConsoleScreen()
                 TabScreen.SETTINGS -> SettingsScreen(onResetApp = { showReset = true })
             }
         }
@@ -143,7 +153,7 @@ private fun LunaCommandApp() {
             onDismissRequest = { showReset = false },
             containerColor = LunaPanel2,
             title = { Text("Reset app data?", color = LunaText) },
-            text = { Text("Clears the server URL and bearer token stored on this device. Missions on the server are untouched.", color = LunaText2) },
+            text = { Text("Clears the server URL and bearer token stored on this device. Teams and agents on the server are untouched.", color = LunaText2) },
             confirmButton = {
                 TextButton(onClick = {
                     AgentCore.serverUrl = ""
@@ -159,8 +169,8 @@ private fun LunaCommandApp() {
 
 private data class NavEntry(val screen: TabScreen, val label: String, val icon: ImageVector)
 private fun navEntries() = listOf(
-    NavEntry(TabScreen.CONTROL, "Control", Icons.Default.Home),
-    NavEntry(TabScreen.CONSOLE, "Console", Icons.Default.List),
+    NavEntry(TabScreen.TEAMS, "Teams", Icons.Default.Group),
     NavEntry(TabScreen.FLEET, "Fleet", Icons.Default.Person),
+    NavEntry(TabScreen.CONSOLE, "Console", Icons.Default.List),
     NavEntry(TabScreen.SETTINGS, "Settings", Icons.Default.Settings)
 )

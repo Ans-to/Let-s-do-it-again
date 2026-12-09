@@ -68,16 +68,23 @@ jobs:
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: luna-command-native-v1.0.0
-          name: Luna Command v1.0.0 — Native (DEBUG)
+          tag_name: luna-command-native-v1.1.0
+          name: Luna Command v1.1.0 — Team Rooms (DEBUG)
           body: |
             **Luna Command (native)** — Kotlin + Jetpack Compose Android app. The phone is the command center; the heavy lifting runs on your own **agent-core** server, where each account gets an isolated Codex CLI session, all pinned to **Codex Luna 6** (`luna-6`).
 
+            **New in 1.1.0 — teams that work together:**
+            - Teams tab: WhatsApp-style group rooms — one room per team, persistent thread, live typing
+            - Unlimited agents: every agent binds to its own Codex seat (`POST /v1/agents`, no roster cap)
+            - Hand the team a task in the thread — specialists brainstorm, then planner → builder → reviewer → verifier pipeline
+            - Artifacts land inline as chat cards: implementation plan → walkthrough (with diff) → verification report
+            - Review policies per room: Always Proceed · Plan Approval Only · Review Everything
+            - Gates decided right in the chat: Approve / Request changes / comment
+            - Fleet tab manages the roster; seats remain one-per-account via `LUNA_ACCOUNTS`
+
+            Requires agent-core with the rooms API (same commit). Upgrade your server first: pull this branch, `npm ci`, point the app at it in Settings.
             - Native Compose UI, Material 3 dark theme — no WebView
-            - Live agent terminal over WebSocket (OkHttp)
-            - Artifacts (plan → walkthrough w/ diff → verification) with approve / request-changes gates
-            - Multi-account seats via `LUNA_ACCOUNTS` on agent-core (see `agent-core/README.md`)
-            - Talks to agent-core over `/v1/*` REST + `/v1/ws` — see the repo for the reference server (verified end-to-end)
+            - Talks to agent-core over `/v1/*` REST + `/v1/ws` — see the repo for the reference server
 
             Install: download `app-debug.apk` (enable "Install unknown apps"), or `adb install app-debug.apk`.
 

@@ -19,12 +19,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lunacommand.hq.data.AgentCore
+import com.lunacommand.hq.data.TeamAgent
+import com.lunacommand.hq.ui.AgentAvatar
 import com.lunacommand.hq.ui.SectionLabel
 import com.lunacommand.hq.ui.theme.*
 
 @Composable
 fun FleetScreen() {
     val accounts by AgentCore.accounts.collectAsState()
+    val teamAgents by AgentCore.teamAgents.collectAsState()
+    var showAdd by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<TeamAgent?>(null) }
 
     Column(
         modifier = Modifier
@@ -37,6 +42,36 @@ fun FleetScreen() {
         Column {
             Text("Account Fleet", color = LunaText, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
             Text("One Codex seat per account. Teams are pinned to a seat — agents never share credentials.", color = LunaText3, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+
+        // ── team agents (unlimited) ──
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("Team agents · ${teamAgents.size} — unlimited", modifier = Modifier.weight(1f))
+            TextButton(onClick = { showAdd = true }) { Text("+ Add agent", color = LunaAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+        }
+        if (teamAgents.isEmpty()) {
+            Surface(color = LunaPanel, shape = RoundedCornerShape(12.dp)) {
+                Text("No agents yet. Every agent binds to exactly one Codex seat — add one per account.", color = LunaText3, fontSize = 11.sp, modifier = Modifier.padding(12.dp), lineHeight = 15.sp)
+            }
+        }
+        teamAgents.forEach { agent ->
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(LunaPanel2).border(1.dp, LunaHairline, RoundedCornerShape(12.dp)).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AgentAvatar(agent.name, agent.color, size = 38, fontSize = 13)
+                Column(Modifier.weight(1f)) {
+                    Text(agent.name, color = LunaText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("${agent.roleHint} · seat: ${agent.accountLabel}", color = LunaText3, fontSize = 9.sp)
+                }
+                Surface(color = LunaViolet.copy(alpha = 0.15f), shape = RoundedCornerShape(99.dp)) {
+                    Text(agent.roleHint.take(4).uppercase(), color = LunaViolet2, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+                IconButton(onClick = { deleteTarget = agent }, modifier = Modifier.size(34.dp)) {
+                    Text("✕", color = LunaText3, fontSize = 14.sp)
+                }
+            }
         }
 
         SectionLabel("Seats on your server · ${accounts.size}")
@@ -137,6 +172,30 @@ fun FleetScreen() {
             }
         }
         Spacer(Modifier.height(40.dp))
+    }
+
+    if (showAdd) {
+        AddAgentSheet(
+            accounts = accounts,
+            teamName = null,
+            onDismiss = { showAdd = false },
+            onAdd = { name, role, seat, persona ->
+                AgentCore.addAgent(name, role, seat, persona.takeIf { it.isNotBlank() })
+                showAdd = false
+            }
+        )
+    }
+    deleteTarget?.let { agent ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = LunaPanel2,
+            title = { Text("Remove ${agent.name}?", color = LunaText) },
+            text = { Text("The agent is removed from every team. Its Codex seat stays configured on the server.", color = LunaText2) },
+            confirmButton = {
+                TextButton(onClick = { AgentCore.deleteAgent(agent.id); deleteTarget = null }) { Text("Remove", color = LunaRed, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel", color = LunaText2) } }
+        )
     }
 }
 

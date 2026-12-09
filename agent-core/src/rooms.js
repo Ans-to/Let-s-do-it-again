@@ -126,9 +126,12 @@ export class RoomStore {
       .map(r => {
         const msgs = this.messages.get(r.id) ?? [];
         const last = msgs[msgs.length - 1];
+        const t = this.tasks.get(r.id);
+        const gatePending = !!t && (t.status === 'awaiting_plan_review' || t.status === 'awaiting_artifact_review');
         return {
           ...r,
           memberCount: r.memberAgentIds.length,
+          gatePending,
           members: r.memberAgentIds.map(aid => this.agents.get(aid)).filter(Boolean).map(a => ({ id: a.id, name: a.name, color: a.color, roleHint: a.roleHint })),
           lastMessage: last ? { author: last.authorName ?? last.authorKind, text: last.text.slice(0, 120), at: last.createdAt, kind: last.kind } : null,
           messageCount: msgs.length

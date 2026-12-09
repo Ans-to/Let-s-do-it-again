@@ -19,12 +19,12 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED, DEGRADED, ERROR }
-enum class TabScreen { CONTROL, CONSOLE, FLEET, SETTINGS }
+enum class TabScreen { TEAMS, CONSOLE, FLEET, SETTINGS }
 
 /**
  * Repository + live link between the Compose UI and a Luna Command agent-core server.
  * The server holds the actual Codex sessions (one CODEX_HOME per account) — this object
- * is the transport: REST for actions, one WebSocket for live terminal frames.
+ * is the transport: REST for actions, one WebSocket for live frames (rooms + missions).
  */
 object AgentCore {
 
@@ -74,6 +74,25 @@ object AgentCore {
     private val _selectedMissionId = MutableStateFlow<String?>(null)
     val selectedMissionId: StateFlow<String?> = _selectedMissionId.asStateFlow()
 
+    // rooms — the primary product surface
+    private val _rooms = MutableStateFlow<List<RoomSummary>>(emptyList())
+    val rooms: StateFlow<List<RoomSummary>> = _rooms.asStateFlow()
+
+    private val _teamAgents = MutableStateFlow<List<TeamAgent>>(emptyList())
+    val teamAgents: StateFlow<List<TeamAgent>> = _teamAgents.asStateFlow()
+
+    private val _selectedRoomId = MutableStateFlow<String?>(null)
+    val selectedRoomId: StateFlow<String?> = _selectedRoomId.asStateFlow()
+
+    private val _roomFull = MutableStateFlow<RoomFull?>(null)
+    val roomFull: StateFlow<RoomFull?> = _roomFull.asStateFlow()
+
+    private val _roomLoading = MutableStateFlow(false)
+    val roomLoading: StateFlow<Boolean> = _roomLoading.asStateFlow()
+
+    private val _typingNames = MutableStateFlow<List<String>>(emptyList())
+    val typingNames: StateFlow<List<String>> = _typingNames.asStateFlow()
+
     fun clearNotice() { _notice.value = null }
     private fun note(text: String) { _notice.value = text }
 
@@ -112,6 +131,15 @@ object AgentCore {
         }
     }
 
+    private suspend fun deleteJson(path: String): JSONObject = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(base() + path).header("Authorization", bearer()).delete().build()
+        client.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw ApiException(resp.code, errorMessage(text, resp.message))
+            if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+    }
+
     private fun errorMessage(body: String, fallback: String): String =
         try { JSONObject(body).optString("error", fallback) } catch (_: Exception) { fallback }
 
@@ -123,10 +151,19 @@ object AgentCore {
             if (token.isBlank()) { _connection.value = ConnectionState.DISCONNECTED; return@launch }
             _connection.value = ConnectionState.CONNECTING
             try {
-                val metaJson = getJson("/v1/meta")
-                _meta.value = Meta.fromJson(metaJson)
-                _accounts.value = getJsonArray("/v1/accounts").let { arr -> (0 until arr.length()).map { Account.fromJson(arr.getJSONObject(it)) } }
-                _missions.value = Mission.listFromJson(getJsonArray("/v1/missions?limit=30"))
+                _meta.value = Meta.fromJson(getJson("/v1/meta"))
+                try {
+                    _accounts.value = getJsonArray("/v1/accounts").let { arr -> (0 until arr.length()).map { Account.fromJson(arr.getJSONObject(it)) } }
+                } catch (_: Exception) { }
+                try {
+                    _missions.value = Mission.listFromJson(getJsonArray("/v1/missions?limit=30"))
+                } catch (_: Exception) { }
+                try {
+                    _rooms.value = RoomSummary.listFromJson(getJsonArray("/v1/rooms"))
+                } catch (_: Exception) { }
+                try {
+                    _teamAgents.value = TeamAgent.listFromJson(getJsonArray("/v1/agents"))
+                } catch (_: Exception) { }
                 _connection.value = ConnectionState.CONNECTED
             } catch (e: Exception) {
                 _connection.value = if (e is ApiException && e.code == 401) ConnectionState.ERROR else ConnectionState.DEGRADED
@@ -216,7 +253,174 @@ object AgentCore {
         }
     }
 
-    // ── WebSocket: live terminal frames ───────────────────────────────────────
+    // ── rooms ─────────────────────────────────────────────────────────────────
+    fun selectRoom(id: String?) {
+        _selectedRoomId.value = id
+        closeRoomSocket()
+        _typingNames.value = emptyList()
+        if (id == null) { _roomFull.value = null; return }
+        _roomLoading.value = true
+        scope.launch {
+            refreshRoomDetail()
+            _roomLoading.value = false
+            openRoomSocket(id)
+        }
+    }
+
+    fun refreshRoomDetail() {
+        val id = _selectedRoomId.value ?: return
+        scope.launch {
+            try {
+                val o = getJson("/v1/rooms/$id")
+                val roomJson = o.optJSONObject("room")
+                _roomFull.value = RoomFull(
+                    room = roomJson?.let { RoomSummary.fromJson(it) }
+                        ?: RoomSummary.fromJson(JSONObject().put("id", id).put("name", "room")),
+                    messages = o.optJSONArray("messages")?.let { RoomMessage.listFromJson(it) } ?: emptyList(),
+                    task = o.optJSONObject("task")?.takeIf { it.length() > 0 }?.let { RoomTask.fromJson(it) }
+                )
+            } catch (e: Exception) {
+                note("Couldn't load the team — ${e.message}")
+            }
+        }
+    }
+
+    fun refreshRooms() {
+        scope.launch {
+            try { _rooms.value = RoomSummary.listFromJson(getJsonArray("/v1/rooms")) } catch (_: Exception) { }
+            try { _teamAgents.value = TeamAgent.listFromJson(getJsonArray("/v1/agents")) } catch (_: Exception) { }
+        }
+    }
+
+    fun createRoom(name: String, emoji: String, policy: String, memberIds: List<String>) {
+        scope.launch {
+            try {
+                val body = JSONObject()
+                    .put("name", name)
+                    .put("emoji", emoji)
+                    .put("policy", policy)
+                    .put("memberIds", JSONArray(memberIds))
+                val created = postJson("/v1/rooms", body)
+                note("Team created — give them a task")
+                refreshRooms()
+                selectRoom(created.optString("id").takeIf { it.isNotBlank() })
+            } catch (e: Exception) {
+                note("Couldn't create team — ${e.message}")
+            }
+        }
+    }
+
+    fun deleteRoom(id: String) {
+        scope.launch {
+            try {
+                deleteJson("/v1/rooms/$id")
+                note("Team deleted")
+                if (_selectedRoomId.value == id) selectRoom(null)
+                refreshRooms()
+            } catch (e: Exception) {
+                note("Couldn't delete — ${e.message}")
+            }
+        }
+    }
+
+    fun setRoomPolicy(roomId: String, policy: String) {
+        scope.launch {
+            try {
+                postJson("/v1/rooms/$roomId/policy", JSONObject().put("policy", policy))
+                note("Review policy updated")
+                refreshRoomDetail()
+                refreshRooms()
+            } catch (e: Exception) {
+                note("Policy update failed — ${e.message}")
+            }
+        }
+    }
+
+    fun setRoomMembers(roomId: String, memberIds: List<String>) {
+        scope.launch {
+            try {
+                postJson("/v1/rooms/$roomId/members", JSONObject().put("memberIds", JSONArray(memberIds.distinct())))
+                refreshRoomDetail()
+                refreshRooms()
+            } catch (e: Exception) {
+                note("Members update failed — ${e.message}")
+            }
+        }
+    }
+
+    fun addAgent(name: String, roleHint: String, accountId: String, persona: String? = null, joinRoomId: String? = null) {
+        scope.launch {
+            try {
+                val body = JSONObject()
+                    .put("name", name)
+                    .put("roleHint", roleHint)
+                    .put("accountId", accountId)
+                if (!persona.isNullOrBlank()) body.put("persona", persona)
+                val created = postJson("/v1/agents", body)
+                val newId = created.optString("id")
+                note("$name joined the roster — one seat, one agent")
+                if (joinRoomId != null && newId.isNotBlank()) {
+                    try {
+                        val currentIds = _roomFull.value?.room?.memberAgentIds.orEmpty()
+                        postJson("/v1/rooms/$joinRoomId/members", JSONObject().put("memberIds", JSONArray((currentIds + newId).distinct())))
+                    } catch (_: Exception) { /* roster add succeeded; membership can be fixed in the members sheet */ }
+                }
+                refreshRooms()
+                refreshRoomDetail()
+            } catch (e: Exception) {
+                note("Couldn't add agent — ${e.message}")
+            }
+        }
+    }
+
+    fun deleteAgent(id: String) {
+        scope.launch {
+            try {
+                deleteJson("/v1/agents/$id")
+                note("Agent removed from the roster")
+                refreshRooms()
+                refreshRoomDetail()
+            } catch (e: Exception) {
+                note("Couldn't remove agent — ${e.message}")
+            }
+        }
+    }
+
+    fun dispatchTask(prompt: String) {
+        val id = _selectedRoomId.value ?: return
+        scope.launch {
+            try {
+                postJson("/v1/rooms/$id/tasks", JSONObject().put("prompt", prompt))
+                note("Task handed to the team — they'll plan, build, review, verify")
+                refreshRoomDetail()
+            } catch (e: Exception) {
+                note("Couldn't dispatch — ${e.message}")
+            }
+        }
+    }
+
+    fun roomDecide(messageId: String, action: String, text: String? = null) {
+        val id = _selectedRoomId.value ?: return
+        scope.launch {
+            try {
+                val body = JSONObject().put("messageId", messageId).put("action", action)
+                if (text != null) body.put("text", text)
+                postJson("/v1/rooms/$id/decisions", body)
+                note(
+                    when (action) {
+                        "approve" -> "Approved — the team is moving"
+                        "changes" -> "Changes sent — the team will revise"
+                        else -> "Saved"
+                    }
+                )
+                refreshRoomDetail()
+            } catch (e: Exception) {
+                note("Decision failed — ${e.message}")
+            }
+        }
+    }
+
+    // ── WebSocket: live terminal frames for missions ──────────────────────────
     private var socket: WebSocket? = null
 
     private fun closeSocket() {
@@ -260,6 +464,77 @@ object AgentCore {
             if (current.events.any { it.id == event.id }) return@launch
             _detail.value = current.copy(events = current.events + event, eventCount = current.eventCount + 1)
         }
+    }
+
+    // ── WebSocket: room frames (all teams, wildcard subscription) ─────────────
+    private var roomSocket: WebSocket? = null
+    private var roomsRefreshAt = 0L
+
+    private fun closeRoomSocket() {
+        roomSocket?.close(1000, "switch")
+        roomSocket = null
+    }
+
+    private fun openRoomSocket(roomId: String) {
+        if (token.isBlank()) return
+        scope.launch {
+            try {
+                val wsUrl = base().replaceFirst(Regex("^http"), "ws") + "/v1/ws?token=" + java.net.URLEncoder.encode(token.trim(), "UTF-8")
+                val req = Request.Builder().url(wsUrl).build()
+                client.newWebSocket(req, object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                        webSocket.send(JSONObject().put("type", "subscribe").put("roomId", "*").toString())
+                    }
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        try {
+                            val msg = JSONObject(text)
+                            when (msg.optString("type")) {
+                                "room:message" -> onRoomMessage(msg.optString("roomId"), msg.optJSONObject("message"))
+                                "room:state" -> { refreshRoomDetail(); throttledRefreshRooms() }
+                                "room:typing" -> {
+                                    val name = msg.optString("name"); val on = msg.optBoolean("on")
+                                    val rid = msg.optString("roomId")
+                                    if (rid == _selectedRoomId.value) {
+                                        val cur = _typingNames.value.toMutableList()
+                                        if (on) { if (name !in cur) cur.add(name) } else cur.remove(name)
+                                        _typingNames.value = cur
+                                    }
+                                    if (!on) throttledRefreshRooms()
+                                }
+                            }
+                        } catch (_: Exception) { /* ignore malformed frames */ }
+                    }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                        note("Team live link dropped — ${t.message}")
+                    }
+                }).also { roomSocket = it }
+            } catch (e: Exception) {
+                note("Team live link failed — ${e.message}")
+            }
+        }
+    }
+
+    private fun onRoomMessage(roomId: String, messageJson: JSONObject?) {
+        if (messageJson == null) return
+        val message = runCatching { RoomMessage.fromJson(messageJson) }.getOrNull() ?: return
+        // append to the open thread
+        if (roomId == _selectedRoomId.value) {
+            val current = _roomFull.value
+            if (current != null && current.messages.none { it.id == message.id }) {
+                val msgs = current.messages + message
+                _roomFull.value = current.copy(messages = msgs, room = current.room.copy(lastMessageAt = message.createdAt))
+            }
+            // a message from that agent clears their typing flag
+            message.authorAgentId?.let { _typingNames.value = _typingNames.value - message.authorName }
+        }
+        throttledRefreshRooms()
+    }
+
+    private fun throttledRefreshRooms() {
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - roomsRefreshAt < 1_500) return
+        roomsRefreshAt = nowMs
+        refreshRooms()
     }
 }
 

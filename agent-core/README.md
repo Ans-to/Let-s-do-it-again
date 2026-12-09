@@ -64,7 +64,20 @@ Container listens on `8787`. Back it with any reverse proxy for TLS (Caddy/Traef
 | `GET /v1/missions/:id` | ✓ | full detail + events + artifacts |
 | `POST /v1/missions` | ✓ | `{accountId, prompt, title?, policy}` → 201 |
 | `POST /v1/missions/:id/decision` | ✓ | `{artifactId, action: approve|changes|comment, text?}` |
-| `WS /v1/ws` | ✓ | `subscribe`/`event`/`state` frames; live terminal |
+| `GET /v1/agents` | ✓ | the unlimited team roster (id, name, roleHint, seat binding) |
+| `POST /v1/agents` | ✓ | `{name, roleHint, accountId, persona?, color?}` → 201 — one agent per seat, no cap |
+| `DELETE /v1/agents/:id` | ✓ | remove an agent from the roster (and every room) |
+| `GET /v1/rooms` | ✓ | rooms with member summaries, `lastMessage`, `gatePending` |
+| `POST /v1/rooms` | ✓ | `{name, emoji?, color?, memberIds[], policy}` → 201 |
+| `GET /v1/rooms/:id` | ✓ | `roomFull` — room + last 150 messages + current task |
+| `DELETE /v1/rooms/:id` | ✓ | delete room + thread (agents stay in the roster) |
+| `POST /v1/rooms/:id/members` | ✓ | `{memberIds[]}` replace, or `{agentId, remove?}` toggle |
+| `POST /v1/rooms/:id/policy` | ✓ | `{policy: always_proceed|plans_only|review_all}` |
+| `POST /v1/rooms/:id/tasks` | ✓ | `{prompt, title?}` → dispatch the team; 409 while busy, 429 at the concurrency cap |
+| `POST /v1/rooms/:id/decisions` | ✓ | `{messageId, action: approve|changes|comment, text?}` — gate resolution as a chat decision |
+| `WS /v1/ws` | ✓ | `subscribe` accepts `{roomId}` (`*` = all topics) in addition to `missionId`; frames: `room:message`, `room:state`, `room:typing`, plus legacy `event`/`state` |
+
+Rooms (`src/rooms.js`, `src/roomloop.js`) are the primary surface: one persistent thread per team, unlimited agents (each bound to exactly one seat via `accountId`), and a fixed collaboration pipeline — Specialists brainstorm in-thread, then Planner → Builder → Reviewer → Verifier. Plans, walkthroughs (with the real `git diff`) and verification reports land as artifact messages with inline **Approve / Request changes** actions. `always_proceed` auto-advances; `plans_only` gates the plan; `review_all` gates walkthrough and verification too. On first boot a demo roster (one agent per configured seat) and a "Core Team" room are seeded.
 
 Concurrency is capped (`LUNA_MAX_CONCURRENT`); overruns get `429`. Phase timeout defaults to 15 minutes (`LUNA_PHASE_TIMEOUT_MS`).
 
@@ -88,6 +101,6 @@ npm run smoke     # end-to-end: real HTTP + WebSocket, full gate cycle
 
 ## Honest limits
 
-- Gate *resume* after an app kill is restart-safe (missions persist in `data/missions.json`), but a mission that was mid-`codex` spawn when the server died is marked failed on next boot only by inspection — re-run it.
+- Gate *resume* after an app kill is restart-safe (missions persist in `data/missions.json`; rooms, roster and threads persist in `data/agents.json`, `data/rooms.json`, `data/messages.json`), but a task that was mid-`codex` spawn when the server died is marked failed on next boot only by inspection — re-dispatch it.
 - Artifact comments are operator notes; they do not mutate the model's context until you hit **Request changes**, which re-runs the phase with your feedback folded in.
 - `simulate` proves wiring, not intelligence.
