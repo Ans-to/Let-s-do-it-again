@@ -74,11 +74,12 @@ jobs:
             echo "::notice::logcat lines=$(wc -l < logcat.txt 2>/dev/null || echo 0) screen=$(stat -c%s screen.png 2>/dev/null || echo missing)"
             echo "::notice::pm path: $(adb shell pm path com.lunacommand.hq 2>&1)"
             echo "::notice::pid: $(adb shell pidof com.lunacommand.hq 2>&1)"
-            CRASHES=$(grep -cE "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt 2>/dev/null || echo 0)
-            echo "::notice::crash lines=$CRASHES"
-            if [ "$CRASHES" != "0" ] && [ -n "$CRASHES" ]; then
+            grep -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt > /tmp/crash.txt 2>/dev/null
+            rc=$?
+            echo "::notice::crash grep exit=$rc (1 means no crashes found; 0 means crash present)"
+            if [ $rc -eq 0 ]; then
               echo "::error::APP CRASHED ON LAUNCH"
-              grep -E -m2 "FATAL EXCEPTION|AndroidRuntime.*lunacommand" logcat.txt | sed 's/^/::error:: /'
+              head -n 2 /tmp/crash.txt | sed 's/^/::error:: /'
               exit 1
             fi
             echo "::notice::SMOKE_SCRIPT_OK — no fatal crashes"
