@@ -58,8 +58,10 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: |
+            set +e
+            echo "::notice::SMOKE_SCRIPT_START"
             WS="${GITHUB_WORKSPACE:-$(pwd)}"
-            adb wait-for-device > /tmp/wfd.log 2>&1
+            adb wait-for-device > /tmp/wfd.log 2>&1; echo "::notice::wfd rc=$? log=$(tr '\n' '|' < /tmp/wfd.log | tail -c 200)
             adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk > /tmp/install.log 2>&1; rc=$?
             if [ $rc -ne 0 ]; then echo "::error::SMOKE step=install rc=$rc log=$(tail -c 400 /tmp/install.log | tr '\n' '|')"; exit 11; fi
             adb logcat -c > /dev/null 2>&1
