@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lunacommand.hq.data.Account
 import com.lunacommand.hq.data.AgentCore
 import com.lunacommand.hq.data.TeamAgent
 import com.lunacommand.hq.ui.AgentAvatar
@@ -30,6 +31,7 @@ fun FleetScreen() {
     val teamAgents by AgentCore.teamAgents.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<TeamAgent?>(null) }
+    var loginSeat by remember { mutableStateOf<Account?>(null) }
 
     Column(
         modifier = Modifier
@@ -94,20 +96,49 @@ fun FleetScreen() {
                         Text(a.label, color = LunaText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         a.email?.let { Text(it, color = LunaText3, fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
                     }
+                    val (authLabel, authColor) = when (a.authStatus) {
+                        "authenticated" -> "SIGNED IN" to LunaGreen
+                        "api_key" -> "API KEY" to LunaCyan
+                        "awaiting_login" -> "SIGNING IN…" to LunaCyan
+                        "needs_login" -> "NEEDS LOGIN" to LunaAmber
+                        "unconfigured" -> "NO AUTH" to LunaText3
+                        else -> (if (a.configured) "READY" else "NEEDS LOGIN") to (if (a.configured) LunaGreen else LunaAmber)
+                    }
                     Surface(
-                        color = if (a.configured) LunaGreen.copy(alpha = 0.12f) else LunaAmber.copy(alpha = 0.12f),
+                        color = authColor.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(99.dp)
                     ) {
                         Text(
-                            if (a.configured) "READY" else "NEEDS LOGIN",
-                            color = if (a.configured) LunaGreen else LunaAmber,
-                            fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                            authLabel,
+                            color = authColor,
+                            fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(a.plan); Chip(a.auth.uppercase()); Chip("luna-6")
+                }
+                if (a.auth == "codex-cli") {
+                    if (a.authStatus == "authenticated") {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("✓", color = LunaGreen, fontSize = 12.sp)
+                            Text("ChatGPT account linked — agents on this seat can run Codex", color = LunaText3, fontSize = 10.sp)
+                        }
+                    } else {
+                        Button(
+                            onClick = { loginSeat = a },
+                            colors = ButtonDefaults.buttonColors(containerColor = LunaAmber),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (a.authStatus == "awaiting_login") "Show sign-in code" else "Log in with ChatGPT",
+                                color = Color(0xFF241A05), fontWeight = FontWeight.Bold, fontSize = 11.sp
+                            )
+                        }
+                    }
+                } else if (a.auth == "unconfigured") {
+                    Text("Give this seat a codexHome (device sign-in) or an apiKey in LUNA_ACCOUNTS, then restart agent-core.", color = LunaText3, fontSize = 10.sp, lineHeight = 14.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Stat("${a.missions}", "MISSIONS")
@@ -134,7 +165,8 @@ fun FleetScreen() {
                 LUNA_ACCOUNTS=[{"id":"personal","label":"Primary",
                   "codexHome":"/data/codex/personal","plan":"ChatGPT Pro"}]
 
-                # 3 · the phone binds missions to this seat — done
+                # 3 · open the app → Fleet → this seat → "Log in with ChatGPT"
+                #     authorize that account once — done. Agents share the seat login.
                 """.trimIndent(),
                 color = Color(0xFF7DD3FC),
                 fontFamily = FontFamily.Monospace,
@@ -184,6 +216,9 @@ fun FleetScreen() {
                 showAdd = false
             }
         )
+    }
+    loginSeat?.let { seat ->
+        SeatLoginDialog(seat = seat, onDismiss = { loginSeat = null; AgentCore.refreshAll() })
     }
     deleteTarget?.let { agent ->
         AlertDialog(

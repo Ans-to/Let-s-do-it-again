@@ -68,10 +68,17 @@ jobs:
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: luna-command-native-v1.1.0
-          name: Luna Command v1.1.0 — Team Rooms (DEBUG)
+          tag_name: luna-command-native-v1.2.0
+          name: Luna Command v1.2.0 — In-app Seat Login (DEBUG)
           body: |
             **Luna Command (native)** — Kotlin + Jetpack Compose Android app. The phone is the command center; the heavy lifting runs on your own **agent-core** server, where each account gets an isolated Codex CLI session, all pinned to **Codex Luna 6** (`luna-6`).
+
+            **New in 1.2.0 — sign in each agent's account from the phone (Antigravity-mobile style):**
+            - Fleet seats that use the codex CLI get a **Log in with ChatGPT** button: the server spawns `codex login --device-auth` for that seat's CODEX_HOME and the app shows the one-time URL + code — authorize that seat's account in the browser, codex writes auth.json on the server, the seat flips to SIGNED IN (auto-detected, no restart)
+            - Honest readiness chips per seat: SIGNED IN / API KEY / NEEDS LOGIN / NO AUTH (probed live, cached server-side)
+            - Cancel a pending sign-in from the phone; device codes expire in ~15 min
+
+            **Requires codex CLI on the server** (`npm i -g @openai/codex`) and a `codexHome` per seat in `LUNA_ACCOUNTS` (or an `apiKey`, which needs no login). Upgrade agent-core to this commit.
 
             **New in 1.1.0 — teams that work together:**
             - Teams tab: WhatsApp-style group rooms — one room per team, persistent thread, live typing

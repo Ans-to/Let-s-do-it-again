@@ -253,6 +253,42 @@ object AgentCore {
         }
     }
 
+    // ── per-seat ChatGPT login (device-auth, Antigravity-mobile style) ──────────
+    // The server spawns `codex login --device-auth` with this seat's CODEX_HOME;
+    // the one-time URL + user code come back here; the operator authorizes that
+    // account in a browser; codex writes auth.json on the server. No tokens touch the phone.
+    suspend fun startSeatLogin(seatId: String): SeatLoginResult = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder()
+                .url(base() + "/v1/accounts/" + java.net.URLEncoder.encode(seatId, "UTF-8") + "/login")
+                .header("Authorization", bearer())
+                .post("{}".toRequestBody(JSON))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                val o = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+                SeatLoginResult.fromJson(o, resp.isSuccessful)
+            }
+        } catch (e: Exception) {
+            SeatLoginResult(ok = false, state = "failed", error = e.message ?: "unreachable")
+        }
+    }
+
+    suspend fun pollSeatLogin(seatId: String): SeatLoginResult = withContext(Dispatchers.IO) {
+        try {
+            val o = getJson("/v1/accounts/" + java.net.URLEncoder.encode(seatId, "UTF-8") + "/login")
+            SeatLoginResult.fromJson(o, httpOk = true)
+        } catch (e: Exception) {
+            SeatLoginResult(ok = false, state = "failed", error = e.message ?: "unreachable")
+        }
+    }
+
+    suspend fun cancelSeatLogin(seatId: String) {
+        try { deleteJson("/v1/accounts/" + java.net.URLEncoder.encode(seatId, "UTF-8") + "/login") } catch (_: Exception) { }
+    }
+
+    fun cancelSeatLoginAsync(seatId: String) { scope.launch { cancelSeatLogin(seatId) } }
+
     // ── rooms ─────────────────────────────────────────────────────────────────
     fun selectRoom(id: String?) {
         _selectedRoomId.value = id

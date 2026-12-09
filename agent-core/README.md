@@ -64,6 +64,9 @@ Container listens on `8787`. Back it with any reverse proxy for TLS (Caddy/Traef
 | `GET /v1/missions/:id` | ✓ | full detail + events + artifacts |
 | `POST /v1/missions` | ✓ | `{accountId, prompt, title?, policy}` → 201 |
 | `POST /v1/missions/:id/decision` | ✓ | `{artifactId, action: approve|changes|comment, text?}` |
+| `POST /v1/accounts/:id/login` | ✓ | start `codex login --device-auth` for the seat (its `CODEX_HOME`) → `{verificationUri, userCode}` |
+| `GET /v1/accounts/:id/login` | ✓ | poll login: `pending` (with uri/code) · `authenticated` · `failed` |
+| `DELETE /v1/accounts/:id/login` | ✓ | cancel a pending device-auth sign-in |
 | `GET /v1/agents` | ✓ | the unlimited team roster (id, name, roleHint, seat binding) |
 | `POST /v1/agents` | ✓ | `{name, roleHint, accountId, persona?, color?}` → 201 — one agent per seat, no cap |
 | `DELETE /v1/agents/:id` | ✓ | remove an agent from the roster (and every room) |
@@ -86,6 +89,7 @@ Concurrency is capped (`LUNA_MAX_CONCURRENT`); overruns get `429`. Phase timeout
 - One static bearer token (`LUNA_TOKEN`) guards every route and the WS upgrade. Treat it like a root password; rotate it like one.
 - `LUNA_MODE=cli` **executes whatever the Codex agent writes, as the server user.** Default = per-mission empty git sandbox, destroyed never but isolated. `LUNA_WORKSPACE` exists so agents can work a real repo — enabling it means the model can rewrite that tree. That is the product. Point it only at repos you are comfortable letting an autonomous agent edit, behind backups.
 - The server never phones home, never sees your OpenAI password (OAuth lives inside each `CODEX_HOME`), and never sends your keys to the app.
+- **Per-seat login from the phone**: seats with a `codexHome` can be signed in via the app (Fleet → Log in with ChatGPT). The server runs `codex login --device-auth`; the phone shows the one-time URL + user code; you authorize that seat's ChatGPT account in any browser; the CLI writes `auth.json` into the seat home. Tokens never traverse the wire. `/v1/accounts` reports a cached live probe (`authStatus`: `authenticated` · `needs_login` · `api_key` · `unconfigured`). Note: the agent-core sandbox used for development cannot reach `auth.openai.com`, so the OpenAI-side authorization step is implemented against the CLI contract (`--device-auth`) and covered by a stubbed end-to-end test — verify the real handshake on your server.
 - Put it behind TLS. Do not expose `8787` to the internet without a proxy.
 
 ## Modes

@@ -9,6 +9,7 @@ import { createOrchestrator, httpError } from './gates.js';
 import { codexAvailable } from './codex.js';
 import { RoomStore } from './rooms.js';
 import { createRoomOrchestrator } from './roomloop.js';
+import { SeatLoginManager } from './seats.js';
 
 const VERSION = '1.0.0';
 
@@ -42,6 +43,7 @@ function broadcast(topic, payload) {
 }
 
 const orchestrator = createOrchestrator(store, broadcast);
+const seatLogins = new SeatLoginManager();
 const roomOrchestrator = createRoomOrchestrator(rooms, broadcast);
 const busyRoomCount = () => [...rooms.rooms.values()].filter(r => r.busy).length;
 
@@ -54,7 +56,7 @@ app.use(express.json({ limit: '256kb' }));
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', config.corsOrigin);
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -75,13 +77,53 @@ app.get('/v1/meta', auth, async (_req, res) => {
 });
 
 // ── accounts (public shape only) ─────────────────────────────────────────────
-app.get('/v1/accounts', auth, (_req, res) => {
-  const missions = [...store.missions.values()];
-  res.json(config.accounts.map(a => ({
-    ...accountPublic(a),
-    missions: missions.filter(m => m.accountId === a.id).length,
-    done: missions.filter(m => m.accountId === a.id && m.status === 'done').length
-  })));
+app.get('/v1/accounts', auth, async (req, res, next) => {
+  try {
+    const missions = [...store.missions.values()];
+    const out = [];
+    for (const a of config.accounts) {
+      const authStatus = await seatLogins.probeAuth(a);
+      out.push({
+        ...accountPublic(a),
+        authStatus,
+        missions: missions.filter(m => m.accountId === a.id).length,
+        done: missions.filter(m => m.accountId === a.id && m.status === 'done').length
+      });
+    }
+    res.json(out);
+  } catch (err) { next(err); }
+});
+
+// ── per-seat ChatGPT login from the phone (codex login --device-auth) ────────
+// Antigravity-mobile-style: the operator taps "Log in", the server spawns the
+// codex CLI device-auth flow for THAT seat's CODEX_HOME, the phone shows the
+// one-time URL + code, the operator authorizes that account, codex writes
+// auth.json into the seat home. Tokens never leave the server.
+app.post('/v1/accounts/:id/login', auth, async (req, res, next) => {
+  try {
+    const seat = config.accounts.find(a => a.id === req.params.id);
+    if (!seat) throw httpError(404, 'seat not found');
+    const result = await seatLogins.startLogin(seat);
+    if (result.error && result.status >= 400) return res.status(result.status).json({ error: result.error });
+    res.status(result.status === 201 || result.status === 200 ? result.status : 202).json(result);
+  } catch (err) { next(err); }
+});
+
+app.get('/v1/accounts/:id/login', auth, async (req, res, next) => {
+  try {
+    const seat = config.accounts.find(a => a.id === req.params.id);
+    if (!seat) throw httpError(404, 'seat not found');
+    res.json(await seatLogins.loginState(seat));
+  } catch (err) { next(err); }
+});
+
+app.delete('/v1/accounts/:id/login', auth, async (req, res, next) => {
+  try {
+    const seat = config.accounts.find(a => a.id === req.params.id);
+    if (!seat) throw httpError(404, 'seat not found');
+    await seatLogins.cancelLogin(seat.id);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 });
 
 // ── missions ─────────────────────────────────────────────────────────────────
@@ -276,6 +318,7 @@ server.listen(config.port, config.host, () => {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     console.log(`\n[agent-core] ${sig} — shutting down`);
+    seatLogins.stopAll();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   });

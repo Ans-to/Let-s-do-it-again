@@ -14,7 +14,8 @@ data class Account(
     val auth: String,
     val configured: Boolean,
     val missions: Int,
-    val done: Int
+    val done: Int,
+    val authStatus: String = "unknown"
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Account(
@@ -26,8 +27,31 @@ data class Account(
             auth = o.optString("auth", "unconfigured"),
             configured = o.optBoolean("configured", false),
             missions = o.optInt("missions", 0),
-            done = o.optInt("done", 0)
+            done = o.optInt("done", 0),
+            authStatus = o.optString("authStatus", "unknown")
         )
+    }
+}
+
+/** Result of a per-seat device-auth login action (POST or GET /v1/accounts/:id/login). */
+data class SeatLoginResult(
+    val ok: Boolean,
+    val state: String,
+    val verificationUri: String? = null,
+    val userCode: String? = null,
+    val error: String? = null
+) {
+    companion object {
+        fun fromJson(o: JSONObject, httpOk: Boolean): SeatLoginResult {
+            val err = o.optString("error", "").takeIf { it.isNotBlank() }
+            return SeatLoginResult(
+                ok = httpOk && err == null,
+                state = o.optString("state", if (err != null) "failed" else "pending"),
+                verificationUri = o.optString("verificationUri", "").takeIf { it.isNotBlank() },
+                userCode = o.optString("userCode", "").takeIf { it.isNotBlank() },
+                error = err
+            )
+        }
     }
 }
 
