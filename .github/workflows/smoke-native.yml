@@ -61,31 +61,42 @@ jobs:
             set +e
             echo "::notice::SMOKE_SCRIPT_START"
             WS="${GITHUB_WORKSPACE:-$(pwd)}"
-            adb wait-for-device > /tmp/wfd.log 2>&1; echo "::notice::wfd rc=$? log=$(tr '\n' '|' < /tmp/wfd.log | tail -c 200)
-            adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk > /tmp/install.log 2>&1; rc=$?
-            if [ $rc -ne 0 ]; then echo "::error::SMOKE step=install rc=$rc log=$(tail -c 400 /tmp/install.log | tr '\n' '|')"; exit 11; fi
-            adb logcat -c > /dev/null 2>&1
-            adb shell am start -W -n com.lunacommand.hq/.MainActivity > /tmp/amstart.log 2>&1; rc=$?
-            if [ $rc -ne 0 ]; then echo "::error::SMOKE step=amstart rc=$rc log=$(tr '\n' '|' < /tmp/amstart.log | tail -c 400)"; exit 12; fi
-            sleep 15
-            adb logcat -d > "$WS/logcat.txt" 2>/dev/null
-            adb exec-out screencap -p > "$WS/screen.png" 2>/dev/null
-            grep -n -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" "$WS/logcat.txt" > /tmp/crash.txt 2>/dev/null
+            adb wait-for-device > /tmp/wfd.log 2>&1
+            echo "::notice::wfd rc=$?"
+            adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk > /tmp/install.log 2>&1
             rc=$?
-            PID=$(adb shell pidof com.lunacommand.hq 2>&1); PID=${PID:-none}
+            echo "::notice::install rc=$rc"
+            if [ $rc -ne 0 ]; then
+              tail -n 3 /tmp/install.log | sed 's/^/::error::install: /'
+              exit 11
+            fi
+            adb logcat -c > /dev/null 2>&1
+            adb shell am start -W -n com.lunacommand.hq/.MainActivity > /tmp/amstart.log 2>&1
+            rc=$?
+            echo "::notice::amstart rc=$rc"
+            if [ $rc -ne 0 ]; then
+              tail -n 3 /tmp/amstart.log | sed 's/^/::error::amstart: /'
+              exit 12
+            fi
+            sleep 15
+            adb logcat -d > logcat.txt 2>/dev/null
+            adb exec-out screencap -p > screen.png 2>/dev/null
+            echo "::notice::logcat_lines=$(wc -l < logcat.txt 2>/dev/null) screen_bytes=$(stat -c%s screen.png 2>/dev/null)"
+            if adb shell pm path com.lunacommand.hq > /tmp/pm.log 2>&1; then
+              echo "::notice::pm path ok: $(cat /tmp/pm.log)"
+            else
+              echo "::error::package com.lunacommand.hq not installed"
+            fi
+            PID=$(adb shell pidof com.lunacommand.hq 2>/dev/null)
+            echo "::notice::pid=${PID:-none}"
+            grep -n -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt > /tmp/crash.txt 2>/dev/null
+            rc=$?
             if [ $rc -eq 0 ]; then
-              echo "SMOKE_DIAG pid=$PID matches:" | sed 's/^/::/'
-              awk -F: '{print $1}' /tmp/crash.txt | head -n 4 > /tmp/linenos
-              echo "::error::SMOKE_CRASHES pid=$PID first_match=$(head -n 1 /tmp/crash.txt | tail -c 300 | tr '\n' ' ')"
-              for LN in $(cat /tmp/linenos); do
-                START=$((LN-2)); [ $START -lt 1 ] && START=1
-                sed -n "${START},$((LN+8))p" "$WS/logcat.txt" | head -c 700 | tr '\n' '~'
-                echo
-              done | head -c 1500 > /tmp/ctx.txt
-              echo "::error::CRASHBLOCK $(cat /tmp/ctx.txt)"
+              echo "::error::SMOKE_CRASHES first_match=$(head -n 1 /tmp/crash.txt | tail -c 250)"
+              sed -n "$(head -n 1 /tmp/crash.txt | cut -d: -f1),+9p" logcat.txt | head -c 900 | tr '\n' '~' | sed 's/^/::error::CRASHBLOCK /'
               exit 1
             fi
-            echo "::notice::SMOKE_OK pid=$PID logcat_lines=$(wc -l < "$WS/logcat.txt" 2>/dev/null) screen=$(stat -c%s "$WS/screen.png" 2>/dev/null)"
+            echo "::notice::SMOKE_OK no fatal crashes"
             exit 0
 
       - name: Upload logcat + screenshot
