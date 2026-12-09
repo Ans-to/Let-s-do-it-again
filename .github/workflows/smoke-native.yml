@@ -59,22 +59,28 @@ jobs:
           emulator-boot-timeout: 600
           script: |
             set -e
-            adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk
-            adb logcat -c
-            adb shell am start -n com.lunacommand.hq/.MainActivity
+            trap 'echo "::error::smoke script failed at line $LINENO"' ERR
+            adb wait-for-device
+            if ! adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee install.log; then
+              echo "::error::adb install failed"; tail -n 6 install.log | sed 's/^/::error:: /'; exit 11
+            fi
+            echo "::notice::install ok"
+            adb logcat -c || true
+            if ! adb shell am start -W -n com.lunacommand.hq/.MainActivity 2>&1 | tee amstart.log; then
+              echo "::error::am start failed"; tail -n 6 amstart.log | sed 's/^/::error:: /'; exit 12
+            fi
+            echo "::notice::activity started"
             sleep 25
             adb logcat -d > logcat.txt || true
-            adb exec-out screencap -p > screen.png || true
+            adb exec-out screencap -p > screen.png 2>/dev/null || echo "::warning::screencap failed (non-fatal)"
             echo '=== crash scan ==='
             if grep -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt; then
-              echo 'APP CRASHED ON LAUNCH'
+              echo '::error::APP CRASHED ON LAUNCH — see logcat artifact'
               exit 1
             fi
-            echo 'no fatal crashes detected'
+            echo "::notice::no fatal crashes detected"
             echo '=== focused window ==='
             adb shell dumpsys window windows | grep -m2 -E "com.lunacommand.hq|ResumedActivity|mCurrentFocus" || true
-            echo '=== MainActivity lifecycle ==='
-            grep -cE "com.lunacommand.hq.MainActivity" logcat.txt || true
 
       - name: Upload logcat + screenshot
         if: always()
