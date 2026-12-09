@@ -58,33 +58,27 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: |
-            set -e
-            trap 'echo "::error::smoke script failed at line $LINENO"' ERR
-            cd "$GITHUB_WORKSPACE"
-            adb wait-for-device
-            if ! adb install -r luna-native/app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee install.log; then
-              echo "::error::adb install failed"; tail -n 6 install.log | sed 's/^/::error:: /'; exit 11
-            fi
-            echo "::notice::install ok"
-            adb logcat -c || true
-            if ! adb shell am start -W -n com.lunacommand.hq/.MainActivity 2>&1 | tee amstart.log; then
-              echo "::error::am start failed"; tail -n 6 amstart.log | sed 's/^/::error:: /'; exit 12
-            fi
-            echo "::notice::activity started"
+            echo "::notice::PWD=$(pwd)"
+            echo "::notice::GITHUB_WORKSPACE=$GITHUB_WORKSPACE"
+            which adb && adb --version | head -n 1 || echo "::error::adb not on PATH"
+            echo "::notice::waiting for device"
+            adb wait-for-device; echo "::notice::wait-for-device rc=$?"
+            adb install -r "$GITHUB_WORKSPACE/luna-native/app/build/outputs/apk/debug/app-debug.apk" > /tmp/install.log 2>&1; rc=$?; echo "::notice::install rc=$rc"; tail -n 4 /tmp/install.log | sed 's/^/::notice:: install: /'
+            if [ $rc -ne 0 ]; then echo "::error::adb install failed: $(tail -n 2 /tmp/install.log)"; exit 11; fi
+            adb logcat -c 2>/dev/null; echo "::notice::logcat cleared rc=$?"
+            adb shell am start -W -n com.lunacommand.hq/.MainActivity > /tmp/amstart.log 2>&1; rc=$?; echo "::notice::am start rc=$rc"; tail -n 6 /tmp/amstart.log | sed 's/^/::notice:: amstart: /'
+            if [ $rc -ne 0 ]; then echo "::error::am start failed: $(cat /tmp/amstart.log)"; exit 12; fi
             sleep 25
-            adb logcat -d > logcat.txt || true
-            adb exec-out screencap -p > screen.png 2>/dev/null || echo "::warning::screencap failed (non-fatal)"
-            echo '=== crash scan ==='
-            if grep -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" logcat.txt; then
-              echo '::error::APP CRASHED ON LAUNCH — see logcat artifact'
+            adb logcat -d > "$GITHUB_WORKSPACE/logcat.txt" 2>/dev/null; echo "::notice::logcat rc=$? lines=$(wc -l < "$GITHUB_WORKSPACE/logcat.txt")"
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/screen.png" 2>/dev/null; echo "::notice::screencap rc=$? size=$(stat -c%s "$GITHUB_WORKSPACE/screen.png" 2>/dev/null || echo missing)"
+            adb shell pm path com.lunacommand.hq 2>&1 | sed 's/^/::notice:: pm: /'
+            adb shell dumpsys activity activities | grep -m3 -E "com.lunacommand.hq" | sed 's/^/::notice:: focus: /' || true
+            if grep -E "FATAL EXCEPTION|AndroidRuntime.*lunacommand|Process: com.lunacommand.hq" "$GITHUB_WORKSPACE/logcat.txt"; then
+              echo '::error::APP CRASHED ON LAUNCH — logcat artifact has details'
               exit 1
             fi
-            echo "::notice::no fatal crashes detected"
-            echo '=== focused window (informational) ==='
-            adb shell dumpsys window windows | grep -m2 -E "com.lunacommand.hq|ResumedActivity|mCurrentFocus" || true
-            echo '=== package present (informational) ==='
-            adb shell pm path com.lunacommand.hq || true
-            echo SMOKE_SCRIPT_OK
+            echo "::notice::SMOKE_SCRIPT_OK — no fatal crashes"
+            exit 0
 
       - name: Upload logcat + screenshot
         if: always()
@@ -92,6 +86,6 @@ jobs:
         with:
           name: native-smoke-output
           path: |
-            logcat.txt
-            screen.png
+            ${{ github.workspace }}/logcat.txt
+            ${{ github.workspace }}/screen.png
           retention-days: 14
